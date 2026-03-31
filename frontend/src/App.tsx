@@ -1,7 +1,12 @@
-import { FormEvent, useState } from "react";
+import type { CSSProperties, FormEvent } from "react";
+import { useState } from "react";
 
 import { apiBaseUrl, createPlan, importRecipes } from "./lib/api";
-import type { ChamberInput, PlanResponse, Recipe } from "./types";
+import type { ChamberInput, PlanResponse, Recipe, ScheduleEntry } from "./types";
+
+const SCHEDULE_LANE_HEIGHT = 72;
+const SCHEDULE_LANE_GAP = 10;
+const SCHEDULE_TRACK_PADDING = 10;
 
 const sampleImportPayload = {
   recipes: [
@@ -41,6 +46,67 @@ function getFermentationSummary(recipe: Recipe): string {
     .join(", ");
 }
 
+function getScheduleSpan(schedule: ScheduleEntry[]): number {
+  if (schedule.length === 0) {
+    return 0;
+  }
+
+  return Math.max(...schedule.map((entry) => entry.end_day)) + 1;
+}
+
+function getChamberIds(schedule: ScheduleEntry[]): number[] {
+  return Array.from(new Set(schedule.map((entry) => entry.chamber_id))).sort((left, right) => left - right);
+}
+
+function getEntriesForChamber(schedule: ScheduleEntry[], chamberId: number): ScheduleEntry[] {
+  return schedule
+    .filter((entry) => entry.chamber_id === chamberId)
+    .sort((left, right) => left.start_day - right.start_day || left.recipe_name.localeCompare(right.recipe_name));
+}
+
+type ScheduledLaneEntry = {
+  entry: ScheduleEntry;
+  lane: number;
+};
+
+function getLaneAssignments(entries: ScheduleEntry[]): ScheduledLaneEntry[] {
+  const laneEndDays: number[] = [];
+
+  return entries.map((entry) => {
+    let lane = laneEndDays.findIndex((endDay) => entry.start_day > endDay);
+
+    if (lane === -1) {
+      lane = laneEndDays.length;
+      laneEndDays.push(entry.end_day);
+    } else {
+      laneEndDays[lane] = entry.end_day;
+    }
+
+    return { entry, lane };
+  });
+}
+
+function getTrackHeight(laneCount: number): number {
+  return laneCount * SCHEDULE_LANE_HEIGHT + (laneCount - 1) * SCHEDULE_LANE_GAP + SCHEDULE_TRACK_PADDING * 2;
+}
+
+function getScheduleEntryStyle(
+  entry: ScheduleEntry,
+  totalDays: number,
+  lane: number,
+): CSSProperties {
+  const startOffset = (entry.start_day / totalDays) * 100;
+  const width = ((entry.end_day - entry.start_day + 1) / totalDays) * 100;
+  const top = SCHEDULE_TRACK_PADDING + lane * (SCHEDULE_LANE_HEIGHT + SCHEDULE_LANE_GAP);
+
+  return {
+    left: `${startOffset}%`,
+    width: `${width}%`,
+    top: `${top}px`,
+    height: `${SCHEDULE_LANE_HEIGHT}px`,
+  };
+}
+
 export default function App() {
   const [importPayload, setImportPayload] = useState(
     JSON.stringify(sampleImportPayload, null, 2),
@@ -53,6 +119,9 @@ export default function App() {
   const [planError, setPlanError] = useState("");
   const [chamberCount, setChamberCount] = useState(2);
   const [chamberCapacity, setChamberCapacity] = useState(1);
+  const schedule = planResponse?.plan.schedule ?? [];
+  const chamberIds = getChamberIds(schedule);
+  const totalDays = getScheduleSpan(schedule);
 
   async function handleImport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -207,29 +276,87 @@ export default function App() {
             <h2>Planner output</h2>
           </div>
 
-          {!planResponse || planResponse.plan.schedule.length === 0 ? (
+          {!planResponse || schedule.length === 0 ? (
             <p className="empty-state">No schedule yet.</p>
           ) : (
-            <ul className="card-list">
-              {planResponse.plan.schedule.map((entry) => (
-                <li
-                  key={`${entry.recipe_name}-${entry.chamber_id}-${entry.start_day}`}
-                  className="card schedule-card"
-                >
-                  <div className="card-title-row">
-                    <h3>{entry.recipe_name}</h3>
-                    <span>Chamber {entry.chamber_id}</span>
+            <div className="schedule-layout">
+              <div className="schedule-meta">
+                <p>
+                  <strong>{schedule.length}</strong> batch(es) across <strong>{chamberIds.length}</strong>{" "}
+                  chamber(s)
+                </p>
+                <p>
+                  Timeline spans day 0 to day {totalDays - 1}.
+                </p>
+              </div>
+
+              <div className="schedule-timeline" aria-label="Fermentation schedule timeline">
+                <div className="timeline-header">
+                  <div className="timeline-corner">Chamber</div>
+                  <div
+                    className="timeline-days"
+                    style={{ gridTemplateColumns: `repeat(${totalDays}, minmax(3rem, 1fr))` }}
+                  >
+                    {Array.from({ length: totalDays }, (_, day) => (
+                      <span key={day}>Day {day}</span>
+                    ))}
                   </div>
-                  <p>
-                    Days {entry.start_day}-{entry.end_day}
-                  </p>
-                  <p>
-                    {entry.temperature}
-                    {entry.temperature_unit}
-                  </p>
-                </li>
-              ))}
-            </ul>
+                </div>
+
+                <div className="timeline-body">
+                  {chamberIds.map((chamberId) => (
+                    <div key={chamberId} className="timeline-row">
+                      <div className="timeline-label">Chamber {chamberId}</div>
+                      {(() => {
+                        const chamberEntries = getEntriesForChamber(schedule, chamberId);
+                        const laneEntries = getLaneAssignments(chamberEntries);
+                        const laneCount = Math.max(...laneEntries.map(({ lane }) => lane), 0) + 1;
+                        const trackHeight = getTrackHeight(laneCount);
+
+                        return (
+                          <div className="timeline-track-wrap">
+                            <div
+                              className="timeline-grid"
+                              style={{
+                                gridTemplateColumns: `repeat(${totalDays}, minmax(3rem, 1fr))`,
+                                minHeight: `${trackHeight}px`,
+                              }}
+                              aria-hidden="true"
+                            >
+                              {Array.from({ length: totalDays }, (_, day) => (
+                                <span key={day} className="timeline-grid-cell" />
+                              ))}
+                            </div>
+
+                            <div
+                              className="timeline-track"
+                              style={{ minHeight: `${trackHeight}px` }}
+                            >
+                              {laneEntries.map(({ entry, lane }) => (
+                                <article
+                                  key={`${entry.recipe_name}-${entry.chamber_id}-${entry.start_day}`}
+                                  className="schedule-block"
+                                  style={getScheduleEntryStyle(entry, totalDays, lane)}
+                                >
+                                  <strong>{entry.recipe_name}</strong>
+                                  <span>
+                                    Day {entry.start_day}-{entry.end_day}
+                                  </span>
+                                  <span>
+                                    {entry.temperature}
+                                    {entry.temperature_unit}
+                                  </span>
+                                </article>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           )}
         </section>
       </main>
