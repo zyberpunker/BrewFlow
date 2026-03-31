@@ -2,10 +2,30 @@ services:
   backend:
     build:
       context: ./backend
+    container_name: brewflow-backend
+    working_dir: /app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     ports:
       - "8000:8000"
     volumes:
       - ./backend/app:/app/app
+      - ./backend/tests:/app/tests
     environment:
       BREWFLOW_APP_NAME: BrewFlow API
       BREWFLOW_APP_VERSION: 0.1.0
+    restart: unless-stopped
+
+  backend-test:
+    build:
+      context: ./backend
+    container_name: brewflow-backend-test
+    working_dir: /app
+    command: pytest
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/tests:/app/tests
+    environment:
+      BREWFLOW_APP_NAME: BrewFlow API
+      BREWFLOW_APP_VERSION: 0.1.0
+    profiles:
+      - test
