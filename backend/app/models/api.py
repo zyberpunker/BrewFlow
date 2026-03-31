@@ -15,10 +15,24 @@ class RecipeImportResponse(BaseModel):
     recipes: list[Recipe] = Field(default_factory=list)
 
 
+class RecipeListResponse(BaseModel):
+    recipes: list[Recipe] = Field(default_factory=list)
+
+
 class PlanRequest(BaseModel):
     recipes: list[Recipe] = Field(min_length=1)
     chambers: list[ChamberInput] = Field(min_length=1)
 
 
-class PlanResponse(BaseModel):
+class StoredPlanResponse(BaseModel):
+    plan_id: str = Field(min_length=1)
     plan: PlanResult
+
+
+class PlanResponse(BaseModel):
+    plan_id: str = Field(min_length=1)
+    plan: PlanResult
+
+
+class PlanListResponse(BaseModel):
+    plans: list[StoredPlanResponse] = Field(default_factory=list)
