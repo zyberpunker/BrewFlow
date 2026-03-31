@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import create_app
 
 
 def build_recipe(
@@ -34,5 +35,6 @@ def build_recipe(
     }
 
 
-def test_client() -> TestClient:
-    return TestClient(app)
+@pytest.fixture
+def client() -> TestClient:
+    return TestClient(create_app())
