@@ -1,0 +1,11 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/app:/app/app
+    environment:
+      BREWFLOW_APP_NAME: BrewFlow API
+      BREWFLOW_APP_VERSION: 0.1.0
